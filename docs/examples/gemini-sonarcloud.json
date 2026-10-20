@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "sonarqube": {
+      "command": "sonarqube-mcp",
+      "timeout": 60000,
+      "trust": true,
+      "env": {
+        "SONARQUBE_HOST_URL": "https://sonarcloud.io",
+        "SONARQUBE_TOKEN": "seu_user_token",
+        "SONARQUBE_ORGANIZATION": "sua-organizacao",
+        "SONARQUBE_AUTH": "bearer"
+      }
+    }
+  }
+}

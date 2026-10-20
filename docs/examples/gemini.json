@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "sonarqube": {
+      "command": "sonarqube-mcp",
+      "timeout": 60000,
+      "trust": true,
+      "env": {
+        "SONARQUBE_HOST_URL": "http://localhost:9000",
+        "SONARQUBE_TOKEN": "seu_user_token"
+      }
+    }
+  }
+}

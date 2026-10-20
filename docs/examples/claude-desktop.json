@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sonarqube": {
+      "command": "dotnet",
+      "args": ["run", "--project", "/path/to/src/SonarQube.McpServer/SonarQube.McpServer.csproj"],
+      "env": {
+        "SONARQUBE_HOST_URL": "https://sonar.example.com",
+        "SONARQUBE_TOKEN": "seu_user_token"
+      }
+    }
+  }
+}

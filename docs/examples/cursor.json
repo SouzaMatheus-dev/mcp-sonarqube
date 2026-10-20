@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sonarqube": {
+      "command": "sonarqube-mcp",
+      "env": {
+        "SONARQUBE_HOST_URL": "http://localhost:9000",
+        "SONARQUBE_TOKEN": "seu_user_token"
+      }
+    }
+  }
+}

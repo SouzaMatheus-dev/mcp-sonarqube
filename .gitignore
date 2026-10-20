@@ -1,0 +1,9 @@
+bin/
+obj/
+nupkg/
+.vs/
+.idea/
+*.user
+.cursor/
+.env
+*.log

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/SonarQube.McpServer/SonarQube.McpServer.csproj" />
+  <Project Path="tests/SonarQube.McpServer.Tests/SonarQube.McpServer.Tests.csproj" />
+</Solution>
