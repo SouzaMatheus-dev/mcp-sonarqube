@@ -1,6 +1,6 @@
-# SonarQube.McpServer
+# McpSonarQube
 
-[![NuGet](https://img.shields.io/nuget/v/SonarQube.McpServer?logo=nuget&logoColor=white&label=NuGet&color=004880)](https://www.nuget.org/packages/SonarQube.McpServer)
+[![NuGet](https://img.shields.io/nuget/v/McpSonarQube?logo=nuget&logoColor=white&label=NuGet&color=004880)](https://www.nuget.org/packages/McpSonarQube)
 [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download/dotnet/8.0)
 [![C#](https://img.shields.io/badge/C%23-12-239120?logo=csharp&logoColor=white)](https://learn.microsoft.com/dotnet/csharp/)
 [![MCP](https://img.shields.io/badge/MCP-1.4-111111)](https://modelcontextprotocol.io)
@@ -37,8 +37,8 @@ Gere o token em **My Account → Security → Generate Tokens**. Cole o valor s�
 ## Instalação
 
 ```powershell
-dotnet tool install --global SonarQube.McpServer
-dotnet tool update --global SonarQube.McpServer
+dotnet tool install --global McpSonarQube
+dotnet tool update --global McpSonarQube
 ```
 
 O comando instalado é `sonarqube-mcp`.

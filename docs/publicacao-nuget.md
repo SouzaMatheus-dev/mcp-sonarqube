@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| **PackageId** | `SonarQube.McpServer` |
+| **PackageId** | `McpSonarQube` |
 | **Tipo** | .NET Global Tool (`DotnetTool`) |
 | **Comando CLI** | `sonarqube-mcp` |
 | **Target** | `net8.0` |
@@ -11,8 +11,8 @@
 ## Consumir
 
 ```powershell
-dotnet tool install --global SonarQube.McpServer
-dotnet tool update --global SonarQube.McpServer
+dotnet tool install --global McpSonarQube
+dotnet tool update --global McpSonarQube
 ```
 
 ## Primeira publicação

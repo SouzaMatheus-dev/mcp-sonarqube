@@ -9,7 +9,7 @@
     <AssemblyName>SonarQube.McpServer</AssemblyName>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>sonarqube-mcp</ToolCommandName>
-    <PackageId>SonarQube.McpServer</PackageId>
+    <PackageId>McpSonarQube</PackageId>
     <Version>0.1.0</Version>
     <Authors>matneves</Authors>
     <Company>SouzaMatheus-dev</Company>

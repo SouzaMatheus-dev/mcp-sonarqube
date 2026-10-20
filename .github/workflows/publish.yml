@@ -54,17 +54,17 @@ jobs:
             exit 0
           fi
           notes=$(cat <<EOF
-          ## SonarQube.McpServer $version
+          ## McpSonarQube $version
 
-          Pacote publicado no [NuGet](https://www.nuget.org/packages/SonarQube.McpServer/$version).
+          Pacote publicado no [NuGet](https://www.nuget.org/packages/McpSonarQube/$version).
 
           ### Instalação
 
           \`\`\`powershell
-          dotnet tool install --global SonarQube.McpServer --version $version
+          dotnet tool install --global McpSonarQube --version $version
           \`\`\`
 
           Veja o [README](https://github.com/${{ github.repository }}/blob/$tag/README.md) para configuração MCP.
           EOF
           )
-          gh release create "$tag" --title "SonarQube.McpServer $version" --notes "$notes"
+          gh release create "$tag" --title "McpSonarQube $version" --notes "$notes"
