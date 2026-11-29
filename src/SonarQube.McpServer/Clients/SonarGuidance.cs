@@ -56,9 +56,9 @@ internal static class SonarGuidance
         var proximo = metric switch
         {
             "new_coverage" or "coverage" =>
-                " Peça testes no código que a condição mede, antes de refatorar smell antigo.",
+                " Peça testes nos arquivos do campo arquivos, antes de refatorar smell antigo.",
             "new_duplicated_lines_density" or "duplicated_lines_density" =>
-                " Aponte o bloco duplicado e extraia o trecho comum.",
+                " Extraia o trecho comum nos arquivos do campo arquivos.",
             "new_security_hotspots_reviewed" or "security_hotspots_reviewed" =>
                 " Chame sonar_search_hotspots com status TO_REVIEW"
                 + (metric.StartsWith("new_", StringComparison.Ordinal) ? " e onNewCode true." : "."),
@@ -88,7 +88,10 @@ internal static class SonarGuidance
         ExclusionsReport? exclusions,
         IReadOnlyList<string> avisos,
         bool hotspotsOnNewCode,
-        bool issuesOnNewCode)
+        bool issuesOnNewCode,
+        ScannerReport? analise,
+        NewCodePeriodReport? codigoNovo,
+        IReadOnlyList<GateFile> arquivos)
     {
         var bloqueios = new List<string>();
         var atencoes = new List<string>();
@@ -146,19 +149,46 @@ internal static class SonarGuidance
             atencoes.Add("Exclusão ampla: " + string.Join(", ", broad) + ". Confirme com o dev se código de negócio ficou de fora da análise.");
         }
 
+        var ignored = exclusions?.IgnoredRules ?? [];
+        if (ignored.Count > 0)
+        {
+            var amostra = string.Join(", ", ignored.Take(4).Select(DescribeIgnored));
+            atencoes.Add("Regra silenciada: " + amostra + ". Uma regra ignorada pode deixar o Quality Gate verde.");
+        }
+
+        if (analise is not null)
+        {
+            foreach (var warning in analise.Warnings.Take(3))
+            {
+                atencoes.Add("Aviso do scanner: " + warning);
+            }
+        }
+
+        if (arquivos.Count > 0)
+        {
+            atencoes.Add(string.Join(", ", arquivos.Take(5).Select(item => item.File + " (" + (item.Display ?? item.Value) + ")")) + ".");
+        }
+
+        var analiseRuim = analise?.Estado is "EM_ANDAMENTO" or "FALHOU" or "DESATUALIZADA";
         string veredito;
-        if (gate?.Status == "FAILED")
+        if (analiseRuim)
+        {
+            veredito = "Análise desatualizada";
+        }
+        else if (gate?.Status == "FAILED")
         {
             veredito = "Bloqueia o merge";
         }
-        else if (gate is null || hotspots is null)
+        else if (analise is null || analise.Estado == "DESCONHECIDA" || gate is null || hotspots is null)
         {
             veredito = "Diagnóstico incompleto";
         }
         else if (gate.Status == "WARN"
             || hotspots.Total > 0
             || (issues?.Issues.Count ?? 0) > 0
-            || broad.Length > 0)
+            || broad.Length > 0
+            || ignored.Count > 0
+            || (analise.Warnings.Count > 0))
         {
             veredito = "Revise antes de seguir";
         }
@@ -168,6 +198,11 @@ internal static class SonarGuidance
         }
 
         var passos = new List<string>();
+        if (analiseRuim)
+        {
+            passos.Add("Espere a análise desta ponta antes de liberar o merge. " + analise!.Resumo);
+        }
+
         passos.AddRange(bloqueios);
         if (hotspots is null)
         {
@@ -187,6 +222,12 @@ internal static class SonarGuidance
 
         if (issues is not null && issues.Issues.Count > 0)
         {
+            var keys = string.Join(", ", issues.Issues.Select(item => item.Key).Where(item => !string.IsNullOrWhiteSpace(item)).Take(5));
+            if (!string.IsNullOrWhiteSpace(keys))
+            {
+                passos.Add($"Chame sonar_show_issue nas keys {keys}. O detalhe traz trecho, autor e comentários.");
+            }
+
             var regras = string.Join(
                 ", ",
                 issues.Issues.Select(item => item.Rule).Where(item => !string.IsNullOrWhiteSpace(item)).Distinct().Take(5));
@@ -196,9 +237,20 @@ internal static class SonarGuidance
             }
         }
 
+        if (arquivos.Count > 0)
+        {
+            var nomes = string.Join(", ", arquivos.Take(5).Select(item => item.File));
+            passos.Add("Atue primeiro nestes arquivos: " + nomes + ". Use sonar_arquivos_do_gate se precisar de outra métrica.");
+        }
+
         if (broad.Length > 0)
         {
             passos.Add("Revise a exclusão ampla com o dev antes de confiar na cobertura.");
+        }
+
+        if (ignored.Count > 0)
+        {
+            passos.Add("Confirme com o dev se a regra silenciada esconde issue deste pull request.");
         }
 
         if (passos.Count == 0 && veredito == "Pode seguir")
@@ -210,6 +262,16 @@ internal static class SonarGuidance
         if (!string.IsNullOrWhiteSpace(analyzedAt))
         {
             partes.Add("Última análise em " + analyzedAt + ".");
+        }
+
+        if (analise is not null)
+        {
+            partes.Add(analise.Resumo);
+        }
+
+        if (codigoNovo is not null)
+        {
+            partes.Add(codigoNovo.Resumo);
         }
 
         partes.Add(gate is null ? "Quality Gate indisponível." : "Quality Gate " + gate.Status + ".");
@@ -237,11 +299,20 @@ internal static class SonarGuidance
             gate?.Status,
             hotspotsOnNewCode,
             issuesOnNewCode,
+            analise,
+            codigoNovo,
+            arquivos,
             bloqueios,
             atencoes,
             hotspots?.Hotspots.Take(12).ToArray() ?? [],
             issues?.Issues ?? [],
             passos,
             avisos);
+    }
+
+    private static string DescribeIgnored(IgnoredRule rule)
+    {
+        var nome = string.IsNullOrWhiteSpace(rule.RuleKey) ? rule.Id : rule.RuleKey;
+        return string.IsNullOrWhiteSpace(rule.Resource) ? nome : nome + " em " + rule.Resource;
     }
 }

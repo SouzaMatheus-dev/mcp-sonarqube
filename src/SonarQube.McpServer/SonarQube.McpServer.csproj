@@ -10,10 +10,10 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>sonarqube-mcp</ToolCommandName>
     <PackageId>McpSonarQube</PackageId>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Authors>matneves</Authors>
     <Company>SouzaMatheus-dev</Company>
-    <Description>Servidor MCP somente leitura para SonarQube Server e SonarCloud. Orienta a revisão com Quality Gate, métricas, issues, security hotspots e regras. O pacote não guarda token.</Description>
+    <Description>Servidor MCP somente leitura para SonarQube Server e SonarCloud. Orienta a revisão com análise atual, código novo, Quality Gate, arquivos, issues e security hotspots. O pacote não guarda token.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/SouzaMatheus-dev/mcp-sonarqube</PackageProjectUrl>
     <RepositoryUrl>https://github.com/SouzaMatheus-dev/mcp-sonarqube</RepositoryUrl>

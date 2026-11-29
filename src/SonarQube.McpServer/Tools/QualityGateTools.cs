@@ -14,4 +14,14 @@ public sealed class QualityGateTools(ISonarClient client)
         [Description("Identificador do pull request. Não combine com branch.")] string? pullRequest = null,
         CancellationToken cancellationToken = default) =>
         ToolResults.Run(() => client.GetQualityGateAsync(projectKey, branch, pullRequest, cancellationToken));
+
+    [McpServerTool(Name = "sonar_arquivos_do_gate"), Description("Arquivos que puxam cobertura para baixo ou duplicação para cima. Use a métrica da condição fora do limite, como new_coverage ou new_duplicated_lines_density. Cada arquivo traz o valor e, quando houver, linhas descobertas ou duplicadas.")]
+    public Task<string> ArquivosDoGate(
+        [Description("Chave do projeto ou da Application no SonarQube ou SonarCloud.")] string projectKey,
+        [Description("Nome da branch. Não combine com pullRequest.")] string? branch = null,
+        [Description("Identificador do pull request. Não combine com branch.")] string? pullRequest = null,
+        [Description("coverage, new_coverage, uncovered_lines, new_uncovered_lines, duplicated_lines_density ou new_duplicated_lines_density. Padrão new_coverage.")] string? metric = null,
+        [Description("Arquivos devolvidos, de 1 a 20. Padrão 8.")] int pageSize = 8,
+        CancellationToken cancellationToken = default) =>
+        ToolResults.Run(() => client.ListGateFilesAsync(projectKey, branch, pullRequest, metric, pageSize, cancellationToken));
 }

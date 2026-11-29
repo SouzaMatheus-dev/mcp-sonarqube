@@ -246,6 +246,7 @@ public sealed partial class SonarClient
         string projectKey,
         string? branch,
         string? pullRequest,
+        string? headRevision,
         CancellationToken cancellationToken)
     {
         var key = RequireProject(projectKey);
@@ -257,6 +258,10 @@ public sealed partial class SonarClient
         {
             avisos.Add(analysisAviso);
         }
+
+        var scanner = await GetScannerAsync(key, branchName, pull, headRevision, cancellationToken).ConfigureAwait(false);
+        analyzedAt ??= scanner.AnalyzedAt;
+        var newCode = await GetNewCodePeriodAsync(key, branchName, pull, cancellationToken).ConfigureAwait(false);
 
         QualityGateReport? gate = null;
         try
@@ -341,6 +346,22 @@ public sealed partial class SonarClient
             avisos.Add("Exclusões: " + ex.Message);
         }
 
+        IReadOnlyList<GateFile> files = [];
+        var fileMetric = GateFileMetric(gate);
+        if (fileMetric is not null)
+        {
+            try
+            {
+                var gateFiles = await ListGateFilesAsync(key, branchName, pull, fileMetric, 8, cancellationToken)
+                    .ConfigureAwait(false);
+                files = gateFiles.Files;
+            }
+            catch (SonarException ex) when (ex.StatusCode is not (401 or 403))
+            {
+                avisos.Add("Arquivos do gate: " + ex.Message);
+            }
+        }
+
         return SonarGuidance.Build(
             key,
             branchName,
@@ -354,7 +375,10 @@ public sealed partial class SonarClient
             exclusions,
             avisos,
             hotspotsOnNewCode,
-            issuesOnNewCode);
+            issuesOnNewCode,
+            scanner,
+            newCode,
+            files);
     }
 
     private async Task<(string? AnalyzedAt, string? Version, string? Aviso)> ReadAnalysisAsync(

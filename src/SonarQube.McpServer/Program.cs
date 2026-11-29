@@ -21,7 +21,7 @@ builder.Services.AddHttpClient<ISonarClient, SonarClient>((_, client) =>
         client.BaseAddress = options.BaseUri;
         client.Timeout = TimeSpan.FromSeconds(30);
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("SonarQube.McpServer/0.2.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("SonarQube.McpServer/0.3.0");
     })
     .ConfigurePrimaryHttpMessageHandler(() =>
     {
@@ -56,11 +56,13 @@ builder.Services
             "Não peça o token e não o repita. Não altere Quality Gate, não mude status de hotspot e não resolva issue. " +
             "Branch e pull request não vão juntos. " +
             "Fluxo: sonar_validar_conexao; se faltar projectKey, sonar_search_projects; " +
-            "para revisar uma aplicação ou um pull request, comece por sonar_orientar_revisao e siga proximosPassos. " +
+            "para revisar uma aplicação ou um pull request, comece por sonar_orientar_revisao e passe headRevision com o commit da ponta. Siga proximosPassos. " +
+            "Veredito Análise desatualizada: espere o scanner desta ponta. Não libere o merge em cima do número antigo. " +
             "Security hotspots: sonar_search_hotspots (padrão TO_REVIEW) e sonar_show_hotspot para risco e correção. " +
             "Hotspot HIGH em TO_REVIEW é prioridade de segurança mesmo com Quality Gate verde. " +
-            "Bug, vulnerabilidade e code smell: sonar_search_issues e sonar_show_rule. Em pull request, use onNewCode true. " +
-            "Quality Gate FAILED bloqueia o merge. Corrija as condições fora do limite antes de code smell antigo. " +
+            "Bug, vulnerabilidade e code smell: sonar_search_issues, sonar_show_issue para trecho, autor e comentário, e sonar_show_rule para a correção. " +
+            "Cobertura ou duplicação fora do limite: os arquivos estão em arquivos e em sonar_arquivos_do_gate. " +
+            "Quality Gate FAILED bloqueia o merge quando a análise está atual. Corrija as condições fora do limite antes de code smell antigo. " +
             "Vulnerabilidade e security hotspot são consultas diferentes.";
     })
     .WithStdioServerTransport()

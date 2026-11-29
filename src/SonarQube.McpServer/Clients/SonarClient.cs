@@ -11,7 +11,15 @@ public sealed partial class SonarClient : ISonarClient
 {
     private static readonly string[] IssueSeverities = ["BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO"];
     private static readonly string[] IssueTypes = ["BUG", "VULNERABILITY", "CODE_SMELL", "SECURITY_HOTSPOT"];
-    private static readonly string[] ExclusionKeys = ["sonar.coverage.exclusions", "sonar.exclusions"];
+    private static readonly string[] ExclusionKeys =
+    [
+        "sonar.coverage.exclusions",
+        "sonar.exclusions",
+        "sonar.cpd.exclusions",
+        "sonar.issue.ignore.allfile",
+    ];
+
+    private const string IssueIgnoreKey = "sonar.issue.ignore.multicriteria";
 
     private readonly HttpClient _http;
     private readonly SonarOptions _options;
@@ -265,6 +273,7 @@ public sealed partial class SonarClient : ISonarClient
                     ("severities", severity.Count == 0 ? null : string.Join(',', severity)),
                     ("types", issueTypes.Length == 0 ? null : string.Join(',', issueTypes)),
                     ("facets", "severities,types,rules"),
+                    ("additionalFields", "comments"),
                     ("ps", size.ToString()),
                     ("organization", CloudOrganization())),
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -366,28 +375,44 @@ public sealed partial class SonarClient : ISonarClient
     public async Task<ExclusionsReport> CheckExclusionsAsync(string projectKey, CancellationToken cancellationToken)
     {
         var key = RequireProject(projectKey);
+        var requested = ExclusionKeys.Append(IssueIgnoreKey).ToArray();
         using var document = await GetAsync(
             Query(
                 "api/settings/values",
                 ("component", key),
-                ("keys", string.Join(',', ExclusionKeys))),
+                ("keys", string.Join(',', requested))),
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        var byKey = new Dictionary<string, ExclusionSetting>(StringComparer.Ordinal);
-        if (document.RootElement.TryGetProperty("settings", out var settings)
-            && settings.ValueKind == JsonValueKind.Array)
+        var byKey = ReadSettings(document.RootElement);
+        var ignoreIds = byKey.TryGetValue(IssueIgnoreKey, out var ignoreSetting)
+            ? ignoreSetting.Patterns.Select(item => item.Pattern).Where(IsSettingId).Distinct(StringComparer.Ordinal).Take(20).ToArray()
+            : [];
+        var ignoreDetailFailed = false;
+        if (ignoreIds.Length > 0)
         {
-            foreach (var setting in settings.EnumerateArray())
-            {
-                var name = ReadString(setting, "key");
-                if (string.IsNullOrWhiteSpace(name))
+            var detailKeys = ignoreIds
+                .SelectMany(id => new[]
                 {
-                    continue;
+                    IssueIgnoreKey + "." + id + ".ruleKey",
+                    IssueIgnoreKey + "." + id + ".resourceKey",
+                })
+                .ToArray();
+            try
+            {
+                using var detail = await GetAsync(
+                    Query(
+                        "api/settings/values",
+                        ("component", key),
+                        ("keys", string.Join(',', detailKeys))),
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                foreach (var pair in ReadSettings(detail.RootElement))
+                {
+                    byKey[pair.Key] = pair.Value;
                 }
-
-                var inherited = setting.TryGetProperty("inherited", out var flag) && flag.ValueKind == JsonValueKind.True;
-                var patterns = ReadPatterns(setting);
-                byKey[name] = new ExclusionSetting(name, inherited, patterns);
+            }
+            catch (SonarException ex) when (ex.StatusCode is not (401 or 403))
+            {
+                ignoreDetailFailed = true;
             }
         }
 
@@ -396,17 +421,72 @@ public sealed partial class SonarClient : ISonarClient
                 ? setting
                 : new ExclusionSetting(name, false, []))
             .ToArray();
+        var ignored = new List<IgnoredRule>();
+        if (byKey.TryGetValue("sonar.issue.ignore.allfile", out var allFile))
+        {
+            ignored.AddRange(allFile.Patterns.Select(item => new IgnoredRule("allfile", null, item.Pattern, item.Broad)));
+        }
+
+        foreach (var id in ignoreIds)
+        {
+            byKey.TryGetValue(IssueIgnoreKey + "." + id + ".ruleKey", out var ruleSetting);
+            byKey.TryGetValue(IssueIgnoreKey + "." + id + ".resourceKey", out var resourceSetting);
+            var resource = resourceSetting?.Patterns.FirstOrDefault();
+            ignored.Add(new IgnoredRule(
+                id,
+                ruleSetting?.Patterns.FirstOrDefault()?.Pattern,
+                resource?.Pattern,
+                resource?.Broad == true));
+        }
 
         var broad = result.SelectMany(item => item.Patterns).Count(item => item.Broad);
         var configured = result.Sum(item => item.Patterns.Count);
         var resumo = configured == 0
-            ? "Nenhuma exclusão de cobertura ou de análise neste projeto."
+            ? "Nenhuma exclusão de cobertura, duplicação ou análise neste projeto."
             : broad == 0
                 ? $"{configured} padrão(ões) de exclusão. Nenhum cobre a árvore inteira de código-fonte."
                 : $"{configured} padrão(ões) de exclusão, {broad} amplo(s). Vale revisar se código de negócio ficou de fora.";
+        if (ignored.Count > 0)
+        {
+            var broadRules = ignored.Count(item => item.Broad);
+            resumo += broadRules == 0
+                ? $" {ignored.Count} regra(s) silenciada(s)."
+                : $" {ignored.Count} regra(s) silenciada(s), {broadRules} em padrão amplo.";
+        }
 
-        return new ExclusionsReport(key, resumo, result);
+        if (ignoreDetailFailed)
+        {
+            resumo += " O detalhe das regras silenciadas não veio.";
+        }
+
+        return new ExclusionsReport(key, resumo, result, ignored);
     }
+
+    private static Dictionary<string, ExclusionSetting> ReadSettings(JsonElement root)
+    {
+        var byKey = new Dictionary<string, ExclusionSetting>(StringComparer.Ordinal);
+        if (!root.TryGetProperty("settings", out var settings) || settings.ValueKind != JsonValueKind.Array)
+        {
+            return byKey;
+        }
+
+        foreach (var setting in settings.EnumerateArray())
+        {
+            var name = ReadString(setting, "key");
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            var inherited = setting.TryGetProperty("inherited", out var flag) && flag.ValueKind == JsonValueKind.True;
+            byKey[name] = new ExclusionSetting(name, inherited, ReadPatterns(setting));
+        }
+
+        return byKey;
+    }
+
+    private static bool IsSettingId(string value) =>
+        value.Length is >= 1 and <= 40 && value.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-');
 
     public async Task<BranchListReport> ListBranchesAsync(string projectKey, CancellationToken cancellationToken)
     {
@@ -697,7 +777,53 @@ public sealed partial class SonarClient : ISonarClient
             ReadString(issue, "rule"),
             ReadString(issue, "debt") ?? ReadString(issue, "effort"),
             ReadString(issue, "status"),
-            impacts.Count == 0 ? null : impacts);
+            impacts.Count == 0 ? null : impacts,
+            ReadString(issue, "author"),
+            ReadLatestComment(issue));
+    }
+
+    private static string? ReadLatestComment(JsonElement issue)
+    {
+        if (!issue.TryGetProperty("comments", out var comments) || comments.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        string? latest = null;
+        foreach (var comment in comments.EnumerateArray())
+        {
+            var text = SonarFormat.ToPlain(ReadString(comment, "markdown") ?? ReadString(comment, "htmlText"));
+            if (text is not null)
+            {
+                latest = SonarFormat.Clip(text, 240);
+            }
+        }
+
+        return latest;
+    }
+
+    private static IReadOnlyList<IssueComment> ReadComments(JsonElement issue)
+    {
+        if (!issue.TryGetProperty("comments", out var comments) || comments.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var items = new List<IssueComment>();
+        foreach (var comment in comments.EnumerateArray())
+        {
+            var text = SonarFormat.Clip(
+                SonarFormat.ToPlain(ReadString(comment, "markdown") ?? ReadString(comment, "htmlText")),
+                500);
+            if (text is null)
+            {
+                continue;
+            }
+
+            items.Add(new IssueComment(ReadString(comment, "login") ?? "", text, ReadString(comment, "createdAt")));
+        }
+
+        return items;
     }
 
     private static List<IssueImpact> ReadImpacts(JsonElement element)

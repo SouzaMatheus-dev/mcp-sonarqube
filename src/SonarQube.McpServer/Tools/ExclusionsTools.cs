@@ -7,7 +7,7 @@ namespace SonarQube.McpServer.Tools;
 [McpServerToolType]
 public sealed class ExclusionsTools(ISonarClient client)
 {
-    [McpServerTool(Name = "sonar_check_exclusions"), Description("Audita sonar.coverage.exclusions e sonar.exclusions do projeto. Marca padrões amplos que podem esconder código de negócio da cobertura ou da análise.")]
+    [McpServerTool(Name = "sonar_check_exclusions"), Description("Audita exclusões de cobertura, análise e duplicação, além de regras silenciadas. Marca padrão amplo e regra ignorada que pode esconder código de negócio ou deixar o Quality Gate verde.")]
     public Task<string> CheckExclusions(
         [Description("Chave do projeto no SonarQube ou SonarCloud.")] string projectKey,
         CancellationToken cancellationToken = default) =>

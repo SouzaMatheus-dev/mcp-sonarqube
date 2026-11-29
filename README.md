@@ -169,12 +169,12 @@ O modo `basic` é o da API do SonarQube: `Authorization: Basic base64(token + ":
 
 1. `sonar_validar_conexao`.
 2. Se a chave do projeto não estiver na conversa, `sonar_search_projects`.
-3. `sonar_orientar_revisao` e siga `proximosPassos` com o desenvolvedor.
+3. `sonar_orientar_revisao` com `headRevision` no commit da ponta, e siga `proximosPassos` com o desenvolvedor.
 4. Security hotspots: `sonar_search_hotspots` e `sonar_show_hotspot`.
-5. Bugs, vulnerabilidades e code smells: `sonar_search_issues` e `sonar_show_rule`.
-6. `sonar_get_quality_gate`, `sonar_get_measures`, `sonar_check_exclusions` e `sonar_list_branches` quando o passo pedir o detalhe.
+5. Bugs, vulnerabilidades e code smells: `sonar_search_issues`, `sonar_show_issue` e `sonar_show_rule`.
+6. `sonar_get_quality_gate`, `sonar_arquivos_do_gate`, `sonar_get_measures`, `sonar_check_exclusions` e `sonar_list_branches` quando o passo pedir o detalhe.
 
-Passe `branch` ou `pullRequest`, nunca os dois. Em pull request, use `onNewCode` true. Para uma lista curta de issues, use `severities` `BLOCKER` e `CRITICAL`.
+Passe `branch` ou `pullRequest`, nunca os dois. Em pull request, use `onNewCode` true. Veredito `Análise desatualizada` espera o scanner desta ponta. Para uma lista curta de issues, use `severities` `BLOCKER` e `CRITICAL`.
 
 ## Catálogo
 
@@ -184,12 +184,16 @@ Passe `branch` ou `pullRequest`, nunca os dois. Em pull request, use `onNewCode`
 | `sonar_search_projects` | Acha a `projectKey` |
 | `sonar_get_quality_gate` | `PASSED`, `FAILED` ou `WARN`, com condições fora do limite |
 | `sonar_get_measures` | Cobertura, ratings, hotspots, dívida, duplicação, bugs, vulnerabilidades e code smells |
-| `sonar_orientar_revisao` | Veredito e próximos passos: Quality Gate, hotspots `TO_REVIEW`, issues Blocker/Critical e exclusões |
+| `sonar_orientar_revisao` | Veredito e próximos passos. Confere análise, código novo, Quality Gate, arquivos, hotspots, issues e regras silenciadas |
+| `sonar_status_analise` | Se o scanner desta ponta terminou, falhou ou ainda está rodando |
+| `sonar_periodo_codigo_novo` | O que conta como código novo: diff do pull request, versão anterior, dias ou branch de referência |
+| `sonar_arquivos_do_gate` | Arquivos que puxam cobertura para baixo ou duplicação para cima |
 | `sonar_search_hotspots` | Security hotspots com probabilidade, categoria, arquivo, linha e regra. Padrão `TO_REVIEW` |
 | `sonar_show_hotspot` | Risco, avaliação, correção e trecho de código de um hotspot |
-| `sonar_search_issues` | Bugs, vulnerabilidades e code smells abertos. Hotspots ficam na ferramenta própria |
+| `sonar_search_issues` | Bugs, vulnerabilidades e code smells abertos, com autor e último comentário |
+| `sonar_show_issue` | Trecho, autor, comentários e correção de uma issue |
 | `sonar_show_rule` | Causa e correção da regra, para explicar a issue ao desenvolvedor |
-| `sonar_check_exclusions` | `sonar.coverage.exclusions` e `sonar.exclusions`, com aviso em padrão amplo |
+| `sonar_check_exclusions` | Exclusões de cobertura, análise e duplicação, e regras silenciadas |
 | `sonar_list_branches` | Branches e pull requests analisados. No Community a resposta explica a limitação da edição |
 
 `PASSED` corresponde a `OK` na API. `FAILED` corresponde a `ERROR`.
@@ -223,6 +227,7 @@ dotnet publish src/SonarQube.McpServer/SonarQube.McpServer.csproj -c Release -p:
 | `branch ou pullRequest, não os dois` | Refaça a chamada com um só. |
 | Branches vazias com aviso de Developer | A edição Community não expõe `/api/project_branches/list`. Quality Gate e issues seguem disponíveis. |
 | Hotspots não aparecem na busca de issues | Use `sonar_search_hotspots`. Security hotspot e vulnerabilidade são listas diferentes na API. |
+| Veredito `Análise desatualizada` | O scanner ainda roda, falhou ou o commit analisado não é a ponta. Passe `headRevision` e espere a análise nova. |
 | Timeout de 30 segundos | Confira rede, VPN e `SONARQUBE_HOST_URL`. |
 
 ## Licença

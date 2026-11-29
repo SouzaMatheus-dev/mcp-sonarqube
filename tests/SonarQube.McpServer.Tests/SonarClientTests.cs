@@ -643,7 +643,7 @@ public class SonarClientTests
             """,
             """{"settings":[{"key":"sonar.coverage.exclusions","values":["**/*.cs"]}]}""");
 
-        var report = await Client(handler).ReviewAsync("app", null, null, CancellationToken.None);
+        var report = await Client(handler).ReviewAsync("app", null, null, null, CancellationToken.None);
 
         Assert.Equal("Bloqueia o merge", report.Veredito);
         Assert.Contains("2026-11-20", report.Resumo);
@@ -653,11 +653,11 @@ public class SonarClientTests
         Assert.Contains(report.Atencoes, item => item.Contains("**/*.cs"));
         Assert.True(report.HotspotsOnNewCode);
         Assert.True(report.IssuesOnNewCode);
-        Assert.Contains("/api/hotspots/search", handler.Requests[3].Uri);
-        Assert.Contains("inNewCodePeriod=true", handler.Requests[3].Uri);
-        Assert.Contains("inNewCodePeriod=true", handler.Requests[4].Uri);
-        Assert.Contains("types=BUG%2CVULNERABILITY", handler.Requests[4].Uri);
-        Assert.DoesNotContain("hotspots", handler.Requests[4].Uri);
+        Assert.Contains("/api/hotspots/search", handler.Requests[6].Uri);
+        Assert.Contains("inNewCodePeriod=true", handler.Requests[6].Uri);
+        Assert.Contains("inNewCodePeriod=true", handler.Requests[7].Uri);
+        Assert.Contains("types=BUG%2CVULNERABILITY", handler.Requests[7].Uri);
+        Assert.DoesNotContain("hotspots", handler.Requests[7].Uri);
     }
 
     [Fact]
@@ -672,7 +672,7 @@ public class SonarClientTests
             """{"settings":[]}""",
             HttpStatusCode.BadRequest);
 
-        var report = await Client(handler).ReviewAsync("app", null, null, CancellationToken.None);
+        var report = await Client(handler).ReviewAsync("app", null, null, null, CancellationToken.None);
 
         Assert.Equal("Diagnóstico incompleto", report.Veredito);
         Assert.Contains(report.Avisos, item => item.Contains("Security hotspots"));
@@ -690,11 +690,13 @@ public class SonarClientTests
             """{"total":0,"issues":[]}""",
             """{"settings":[]}""");
 
-        var report = await Client(handler).ReviewAsync("app", null, null, CancellationToken.None);
+        var report = await Client(handler).ReviewAsync("app", null, null, null, CancellationToken.None);
 
         Assert.Equal("Pode seguir", report.Veredito);
+        Assert.Equal("ATUAL", report.Analise!.Estado);
+        Assert.Contains("versão anterior", report.CodigoNovo!.Resumo);
         Assert.False(report.HotspotsOnNewCode);
-        Assert.DoesNotContain("inNewCodePeriod", handler.Requests[3].Uri);
+        Assert.DoesNotContain("inNewCodePeriod", handler.Requests[6].Uri);
         Assert.Contains(report.ProximosPassos, item => item.Contains("Nada prioritário"));
     }
 
@@ -725,10 +727,229 @@ public class SonarClientTests
             """{"total":0,"issues":[]}""",
             """{"settings":[]}""");
 
-        var report = await Client(handler).ReviewAsync("app", null, null, CancellationToken.None);
+        var report = await Client(handler).ReviewAsync("app", null, null, null, CancellationToken.None);
 
         Assert.Equal("Revise antes de seguir", report.Veredito);
         Assert.Contains(report.ProximosPassos, item => item.Contains("HS3") && item.Contains("sonar_show_hotspot"));
+    }
+
+    [Fact]
+    public async Task RevisaoNaoLiberaAnaliseEmAndamento()
+    {
+        var handler = new QueueHandler();
+        EnqueueReview(
+            handler,
+            """{"projectStatus":{"status":"OK","conditions":[]}}""",
+            """{"paging":{"total":0},"hotspots":[]}""",
+            """{"total":0,"issues":[]}""",
+            """{"settings":[]}""",
+            scanner: """{"queue":[{"status":"IN_PROGRESS","pullRequest":"9"}],"current":{"status":"SUCCESS"}}""");
+
+        var report = await Client(handler).ReviewAsync("app", null, "9", null, CancellationToken.None);
+
+        Assert.Equal("Análise desatualizada", report.Veredito);
+        Assert.Equal("EM_ANDAMENTO", report.Analise!.Estado);
+        Assert.False(report.Analise.Confiavel);
+        Assert.Contains(report.ProximosPassos, item => item.Contains("Espere a análise"));
+        Assert.Contains("diff", report.CodigoNovo!.Resumo);
+    }
+
+    [Fact]
+    public async Task RevisaoNaoLiberaCommitDiferente()
+    {
+        var handler = new QueueHandler();
+        EnqueueReview(
+            handler,
+            """{"projectStatus":{"status":"FAILED","conditions":[]}}""",
+            """{"paging":{"total":0},"hotspots":[]}""",
+            """{"total":0,"issues":[]}""",
+            """{"settings":[]}""");
+
+        var report = await Client(handler).ReviewAsync("app", null, null, "deadbeef", CancellationToken.None);
+
+        Assert.Equal("Análise desatualizada", report.Veredito);
+        Assert.Equal("DESATUALIZADA", report.Analise!.Estado);
+        Assert.Contains("deadbeef", report.Analise.Resumo);
+    }
+
+    [Fact]
+    public async Task RevisaoApontaArquivoQueDerrubaCobertura()
+    {
+        var handler = new QueueHandler();
+        EnqueueReview(
+            handler,
+            """
+            {
+              "projectStatus": {
+                "status": "ERROR",
+                "conditions": [
+                  {
+                    "status": "ERROR",
+                    "metricKey": "new_coverage",
+                    "comparator": "LT",
+                    "errorThreshold": "80",
+                    "actualValue": "40"
+                  }
+                ]
+              }
+            }
+            """,
+            """{"paging":{"total":0},"hotspots":[]}""",
+            """{"total":0,"issues":[]}""",
+            """{"settings":[]}""");
+        handler.Enqueue("""
+            {
+              "components": [
+                {
+                  "key": "app:src/B.cs",
+                  "path": "src/B.cs",
+                  "measures": [
+                    { "metric": "new_coverage", "period": { "value": "80.0" } },
+                    { "metric": "new_uncovered_lines", "period": { "value": "2" } }
+                  ]
+                },
+                {
+                  "key": "app:src/A.cs",
+                  "path": "src/A.cs",
+                  "measures": [
+                    { "metric": "new_coverage", "period": { "value": "10.0" } },
+                    { "metric": "new_uncovered_lines", "period": { "value": "40" } }
+                  ]
+                }
+              ]
+            }
+            """);
+
+        var report = await Client(handler).ReviewAsync("app", "main", null, "abc1234", CancellationToken.None);
+
+        Assert.Equal("Bloqueia o merge", report.Veredito);
+        Assert.Equal("src/A.cs", report.Arquivos[0].File);
+        Assert.Equal("10.0%", report.Arquivos[0].Display);
+        Assert.Equal("40 linhas descobertas", report.Arquivos[0].Extra);
+        Assert.Contains(report.ProximosPassos, item => item.Contains("src/A.cs"));
+        Assert.Contains("metricSort=new_coverage", Uri.UnescapeDataString(handler.Requests[^1].Uri));
+        Assert.Contains("asc=true", handler.Requests[^1].Uri);
+    }
+
+    [Fact]
+    public async Task IssueAbertaTrazTrechoAutorEComentario()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""
+            {
+              "issues": [
+                {
+                  "key": "AX1",
+                  "type": "BUG",
+                  "severity": "BLOCKER",
+                  "message": "Null reference",
+                  "component": "app:src/Pedido.cs",
+                  "project": "app",
+                  "line": 18,
+                  "rule": "csharpsquid:S2259",
+                  "status": "OPEN",
+                  "author": "ana",
+                  "comments": [
+                    { "login": "ana", "markdown": "Falso positivo neste fluxo.", "createdAt": "2026-11-01T00:00:00+0000" }
+                  ]
+                }
+              ]
+            }
+            """);
+        handler.Enqueue("""
+            {
+              "app:src/Pedido.cs": {
+                "sources": [
+                  { "line": 18, "code": "pedido.Total.Value" }
+                ]
+              }
+            }
+            """);
+        handler.Enqueue("""
+            {
+              "rule": {
+                "key": "csharpsquid:S2259",
+                "name": "Referência nula",
+                "descriptionSections": [
+                  { "key": "how_to_fix", "content": "<p>Teste o nulo antes de usar.</p>" }
+                ]
+              }
+            }
+            """);
+
+        var detail = await Client(handler).GetIssueAsync("AX1", CancellationToken.None);
+
+        Assert.Equal("ana", detail.Author);
+        Assert.Equal("src/Pedido.cs", detail.File);
+        Assert.Contains("Falso positivo", Assert.Single(detail.Comments).Text);
+        Assert.Contains(">   18 |", detail.Snippet);
+        Assert.Contains("Teste o nulo", detail.HowToFix);
+        Assert.DoesNotContain("<p>", detail.HowToFix);
+        Assert.Contains("comentário", detail.Orientacao);
+        Assert.Contains("issues=AX1", handler.Requests[0].Uri);
+        Assert.Contains("/api/sources/issue_snippets", handler.Requests[1].Uri);
+    }
+
+    [Fact]
+    public async Task RegraSilenciadaEmPadraoAmploEMarcada()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""
+            {
+              "settings": [
+                { "key": "sonar.issue.ignore.multicriteria", "value": "e1" },
+                { "key": "sonar.cpd.exclusions", "values": ["**/generated/**"] }
+              ]
+            }
+            """);
+        handler.Enqueue("""
+            {
+              "settings": [
+                { "key": "sonar.issue.ignore.multicriteria.e1.ruleKey", "value": "csharpsquid:S2259" },
+                { "key": "sonar.issue.ignore.multicriteria.e1.resourceKey", "value": "**/*.cs" }
+              ]
+            }
+            """);
+
+        var report = await Client(handler).CheckExclusionsAsync("app", CancellationToken.None);
+
+        var ignored = Assert.Single(report.IgnoredRules);
+        Assert.Equal("csharpsquid:S2259", ignored.RuleKey);
+        Assert.Equal("**/*.cs", ignored.Resource);
+        Assert.True(ignored.Broad);
+        Assert.Contains("silenciada", report.Resumo);
+        Assert.Contains("sonar.cpd.exclusions", Uri.UnescapeDataString(handler.Requests[0].Uri));
+        Assert.Contains("sonar.issue.ignore.multicriteria.e1.ruleKey", Uri.UnescapeDataString(handler.Requests[1].Uri));
+    }
+
+    [Fact]
+    public async Task ArquivosDoGateOrdenamAPiorCobertura()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""
+            {
+              "components": [
+                {
+                  "path": "src/Alto.cs",
+                  "measures": [ { "metric": "new_coverage", "period": { "value": "90" } } ]
+                },
+                {
+                  "path": "src/Baixo.cs",
+                  "measures": [ { "metric": "new_coverage", "period": { "value": "5.0" } } ]
+                }
+              ]
+            }
+            """);
+
+        var report = await Client(handler).ListGateFilesAsync("app", null, "15", "new_coverage", 8, CancellationToken.None);
+
+        Assert.Equal("src/Baixo.cs", report.Files[0].File);
+        Assert.Equal("src/Alto.cs", report.Files[1].File);
+        var uri = Uri.UnescapeDataString(handler.Requests[0].Uri);
+        Assert.Contains("pullRequest=15", uri);
+        Assert.Contains("strategy=leaves", uri);
+        Assert.Contains("qualifiers=FIL", uri);
+        Assert.Contains("metricPeriodSort=1", uri);
     }
 
     private static void EnqueueReview(
@@ -737,9 +958,15 @@ public class SonarClientTests
         string hotspots,
         string issues,
         string exclusions,
-        HttpStatusCode hotspotStatus = HttpStatusCode.OK)
+        HttpStatusCode hotspotStatus = HttpStatusCode.OK,
+        string? scanner = null,
+        string? analyses = null,
+        string? newCode = null)
     {
         handler.Enqueue("""{"component":{"key":"app","name":"App","analysisDate":"2026-11-20T10:00:00+0000","version":"1.2.0"}}""");
+        handler.Enqueue(scanner ?? """{"queue":[],"current":{"status":"SUCCESS","executedAt":"2026-11-20T10:00:00+0000"}}""");
+        handler.Enqueue(analyses ?? """{"analyses":[{"date":"2026-11-20T10:00:00+0000","revision":"abc1234ffff"}]}""");
+        handler.Enqueue(newCode ?? """{"type":"PREVIOUS_VERSION","inherited":true}""");
         handler.Enqueue(gate);
         handler.Enqueue("""{"component":{"key":"app","measures":[{"metric":"coverage","value":"81.2"}]}}""");
         handler.Enqueue(hotspots, hotspotStatus);

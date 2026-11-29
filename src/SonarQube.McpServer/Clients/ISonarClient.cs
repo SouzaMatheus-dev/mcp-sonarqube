@@ -49,10 +49,34 @@ public interface ISonarClient
 
     Task<RuleDetail> GetRuleAsync(string ruleKey, CancellationToken cancellationToken);
 
+    Task<ScannerReport> GetScannerAsync(
+        string projectKey,
+        string? branch,
+        string? pullRequest,
+        string? headRevision,
+        CancellationToken cancellationToken);
+
+    Task<NewCodePeriodReport> GetNewCodePeriodAsync(
+        string projectKey,
+        string? branch,
+        string? pullRequest,
+        CancellationToken cancellationToken);
+
+    Task<IssueDetail> GetIssueAsync(string issueKey, CancellationToken cancellationToken);
+
+    Task<GateFilesReport> ListGateFilesAsync(
+        string projectKey,
+        string? branch,
+        string? pullRequest,
+        string? metric,
+        int pageSize,
+        CancellationToken cancellationToken);
+
     Task<ReviewReport> ReviewAsync(
         string projectKey,
         string? branch,
         string? pullRequest,
+        string? headRevision,
         CancellationToken cancellationToken);
 
     Task<ExclusionsReport> CheckExclusionsAsync(string projectKey, CancellationToken cancellationToken);
