@@ -1,3 +1,6 @@
+using System.Net;
+using System.Text.RegularExpressions;
+
 namespace SonarQube.McpServer.Clients;
 
 internal static class SonarFormat
@@ -9,6 +12,7 @@ internal static class SonarFormat
         "duplicated_lines_density",
         "new_duplicated_lines_density",
         "new_security_hotspots_reviewed",
+        "security_hotspots_reviewed",
     };
 
     private static readonly HashSet<string> SourceExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -118,4 +122,71 @@ internal static class SonarFormat
 
     public static string? Clean(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    public static string? ToPlain(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+        {
+            return null;
+        }
+
+        var text = html.Trim();
+        text = Regex.Replace(text, @"<\s*br\s*/?\s*>", "\n", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"</\s*(p|div|h[1-6]|li|tr)\s*>", "\n", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"<\s*li[^>]*>", "- ", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, "<[^>]+>", "");
+        text = WebUtility.HtmlDecode(text);
+        text = Regex.Replace(text, "<[^>]+>", "");
+        text = text.Replace('\u00a0', ' ');
+        text = Regex.Replace(text, @"[ \t]+\n", "\n");
+        text = Regex.Replace(text, @"\n{3,}", "\n\n");
+        text = Regex.Replace(text, @"[ \t]{2,}", " ");
+        text = text.Trim();
+        return text.Length == 0 ? null : text;
+    }
+
+    public static string? Clip(string? text, int max)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var trimmed = text.Trim();
+        return trimmed.Length <= max ? trimmed : trimmed[..max].TrimEnd() + "...";
+    }
+
+    public static int ProbabilityRank(string probability) =>
+        probability switch
+        {
+            "HIGH" => 0,
+            "MEDIUM" => 1,
+            "LOW" => 2,
+            _ => 3,
+        };
+
+    public static string CategoryLabel(string? category) =>
+        category switch
+        {
+            "sql-injection" => "injeção de SQL",
+            "command-injection" => "injeção de comando",
+            "path-traversal-injection" => "path traversal",
+            "ldap-injection" => "injeção de LDAP",
+            "xpath-injection" => "injeção de XPath",
+            "rce" => "execução de código",
+            "dos" => "negação de serviço",
+            "ssrf" => "SSRF",
+            "csrf" => "CSRF",
+            "xss" => "XSS",
+            "log-injection" => "injeção de log",
+            "http-response-splitting" => "divisão de resposta HTTP",
+            "open-redirect" => "redirecionamento aberto",
+            "weak-cryptography" => "criptografia fraca",
+            "auth" => "autenticação",
+            "insecure-conf" => "configuração insegura",
+            "file-manipulation" => "manipulação de arquivo",
+            "others" or "other" => "outros",
+            null or "" => "sem categoria",
+            _ => category,
+        };
 }

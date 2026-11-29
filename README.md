@@ -6,7 +6,7 @@
 [![MCP](https://img.shields.io/badge/MCP-1.4-111111)](https://modelcontextprotocol.io)
 [![License](https://img.shields.io/github/license/SouzaMatheus-dev/mcp-sonarqube?color=blue)](LICENSE)
 
-Servidor [MCP](https://modelcontextprotocol.io) somente leitura para [SonarQube Server](https://docs.sonarsource.com/sonarqube-server/) e [SonarCloud](https://sonarcloud.io). O agente consulta Quality Gate, métricas, issues, hotspots, exclusões e branches antes do merge.
+Servidor [MCP](https://modelcontextprotocol.io) somente leitura para [SonarQube Server](https://docs.sonarsource.com/sonarqube-server/) e [SonarCloud](https://sonarcloud.io). O agente orienta o desenvolvedor antes do merge: Quality Gate, métricas, issues, security hotspots, regra de correção, exclusões e branches.
 
 Funciona no Gemini CLI, Claude Desktop, Cursor, Copilot e Windsurf. O foco da documentação é o Gemini CLI.
 
@@ -169,9 +169,12 @@ O modo `basic` é o da API do SonarQube: `Authorization: Basic base64(token + ":
 
 1. `sonar_validar_conexao`.
 2. Se a chave do projeto não estiver na conversa, `sonar_search_projects`.
-3. `sonar_get_quality_gate`, `sonar_get_measures`, `sonar_search_issues`, `sonar_check_exclusions` e `sonar_list_branches`.
+3. `sonar_orientar_revisao` e siga `proximosPassos` com o desenvolvedor.
+4. Security hotspots: `sonar_search_hotspots` e `sonar_show_hotspot`.
+5. Bugs, vulnerabilidades e code smells: `sonar_search_issues` e `sonar_show_rule`.
+6. `sonar_get_quality_gate`, `sonar_get_measures`, `sonar_check_exclusions` e `sonar_list_branches` quando o passo pedir o detalhe.
 
-Passe `branch` ou `pullRequest`, nunca os dois. Para uma lista curta de issues, use `severities` `BLOCKER` e `CRITICAL`.
+Passe `branch` ou `pullRequest`, nunca os dois. Em pull request, use `onNewCode` true. Para uma lista curta de issues, use `severities` `BLOCKER` e `CRITICAL`.
 
 ## Catálogo
 
@@ -180,14 +183,20 @@ Passe `branch` ou `pullRequest`, nunca os dois. Para uma lista curta de issues, 
 | `sonar_validar_conexao` | Host, versão e se o token autentica, sem devolver o segredo |
 | `sonar_search_projects` | Acha a `projectKey` |
 | `sonar_get_quality_gate` | `PASSED`, `FAILED` ou `WARN`, com condições fora do limite |
-| `sonar_get_measures` | Cobertura, ratings, dívida, duplicação, bugs, vulnerabilidades e code smells |
-| `sonar_search_issues` | Issues abertas com arquivo, linha, severidade e débito. `SECURITY_HOTSPOT` lista hotspots `TO_REVIEW` |
+| `sonar_get_measures` | Cobertura, ratings, hotspots, dívida, duplicação, bugs, vulnerabilidades e code smells |
+| `sonar_orientar_revisao` | Veredito e próximos passos: Quality Gate, hotspots `TO_REVIEW`, issues Blocker/Critical e exclusões |
+| `sonar_search_hotspots` | Security hotspots com probabilidade, categoria, arquivo, linha e regra. Padrão `TO_REVIEW` |
+| `sonar_show_hotspot` | Risco, avaliação, correção e trecho de código de um hotspot |
+| `sonar_search_issues` | Bugs, vulnerabilidades e code smells abertos. Hotspots ficam na ferramenta própria |
+| `sonar_show_rule` | Causa e correção da regra, para explicar a issue ao desenvolvedor |
 | `sonar_check_exclusions` | `sonar.coverage.exclusions` e `sonar.exclusions`, com aviso em padrão amplo |
 | `sonar_list_branches` | Branches e pull requests analisados. No Community a resposta explica a limitação da edição |
 
 `PASSED` corresponde a `OK` na API. `FAILED` corresponde a `ERROR`.
 
-Métricas padrão de `sonar_get_measures`: `new_coverage`, `coverage`, `new_reliability_rating`, `reliability_rating`, `new_security_rating`, `security_rating`, `new_security_hotspots_reviewed`, `sqale_index`, `new_technical_debt`, `duplicated_lines_density`, `code_smells`, `bugs`, `vulnerabilities`.
+Métricas padrão de `sonar_get_measures`: `new_coverage`, `coverage`, `new_reliability_rating`, `reliability_rating`, `new_security_rating`, `security_rating`, `new_security_hotspots_reviewed`, `security_hotspots_reviewed`, `security_review_rating`, `new_security_review_rating`, `security_hotspots`, `new_security_hotspots`, `new_bugs`, `bugs`, `new_vulnerabilities`, `vulnerabilities`, `new_code_smells`, `code_smells`, `new_maintainability_rating`, `sqale_rating`, `sqale_index`, `new_technical_debt`, `new_duplicated_lines_density`, `duplicated_lines_density`.
+
+`sonar_search_issues` com o tipo `SECURITY_HOTSPOT` ainda lista hotspots `TO_REVIEW`, no formato de issue. A consulta completa, com probabilidade, categoria, risco e correção, é `sonar_search_hotspots` e `sonar_show_hotspot`.
 
 ## Desenvolvimento
 
@@ -213,6 +222,7 @@ dotnet publish src/SonarQube.McpServer/SonarQube.McpServer.csproj -c Release -p:
 | `SONARQUBE_ORGANIZATION` | No SonarCloud a busca de projetos exige a organização. |
 | `branch ou pullRequest, não os dois` | Refaça a chamada com um só. |
 | Branches vazias com aviso de Developer | A edição Community não expõe `/api/project_branches/list`. Quality Gate e issues seguem disponíveis. |
+| Hotspots não aparecem na busca de issues | Use `sonar_search_hotspots`. Security hotspot e vulnerabilidade são listas diferentes na API. |
 | Timeout de 30 segundos | Confira rede, VPN e `SONARQUBE_HOST_URL`. |
 
 ## Licença

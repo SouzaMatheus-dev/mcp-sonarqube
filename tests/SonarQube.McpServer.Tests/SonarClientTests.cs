@@ -140,6 +140,7 @@ public class SonarClientTests
             ["blocker"],
             ["bug"],
             25,
+            false,
             CancellationToken.None);
 
         var issue = Assert.Single(report.Issues);
@@ -151,6 +152,7 @@ public class SonarClientTests
         Assert.Contains("types=BUG", handler.Requests[0].Uri);
         Assert.Contains("resolved=false", handler.Requests[0].Uri);
         Assert.DoesNotContain("hotspots", handler.Requests[0].Uri);
+        Assert.Contains("sonar_search_hotspots", report.Aviso);
         Assert.Single(handler.Requests);
     }
 
@@ -182,12 +184,14 @@ public class SonarClientTests
             ["CRITICAL"],
             ["SECURITY_HOTSPOT"],
             10,
+            false,
             CancellationToken.None);
 
         var hotspot = Assert.Single(report.Issues);
         Assert.Equal("SECURITY_HOTSPOT", hotspot.Type);
         Assert.Equal("CRITICAL", hotspot.Severity);
         Assert.Equal("src/Sql.cs", hotspot.File);
+        Assert.Contains("sonar_show_hotspot", report.Aviso);
         Assert.Contains("/api/hotspots/search", handler.Requests[0].Uri);
     }
 
@@ -310,7 +314,7 @@ public class SonarClientTests
     {
         var handler = new QueueHandler();
         var error = await Assert.ThrowsAsync<SonarException>(() =>
-            Client(handler).SearchIssuesAsync("app", null, null, ["urgente"], null, 25, CancellationToken.None));
+            Client(handler).SearchIssuesAsync("app", null, null, ["urgente"], null, 25, false, CancellationToken.None));
 
         Assert.Contains("Valor inválido para Severidade", error.Message);
         Assert.Empty(handler.Requests);
@@ -330,6 +334,417 @@ public class SonarClientTests
         Assert.Equal("10.6.0", report.Version);
         Assert.DoesNotContain("token-de-teste", report.Resumo);
         Assert.Equal("basic", report.Auth);
+    }
+
+    [Fact]
+    public async Task IssuesNoCodigoNovoTrazemImpactoEContagem()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""
+            {
+              "total": 4,
+              "facets": [
+                { "property": "severities", "values": [ { "val": "BLOCKER", "count": 4 }, { "val": "INFO", "count": 0 } ] },
+                { "property": "rules", "values": [ { "val": "csharpsquid:S2259", "count": 3 }, { "val": "csharpsquid:S1481", "count": 1 } ] }
+              ],
+              "issues": [
+                {
+                  "key": "AX1",
+                  "type": "BUG",
+                  "severity": "MAJOR",
+                  "message": "Null",
+                  "component": "app:src/Pedido.cs",
+                  "line": 4,
+                  "rule": "csharpsquid:S2259",
+                  "impacts": [ { "softwareQuality": "RELIABILITY", "severity": "HIGH" } ]
+                }
+              ]
+            }
+            """);
+
+        var report = await Client(handler).SearchIssuesAsync("app", null, "12", null, null, 25, true, CancellationToken.None);
+
+        Assert.True(report.OnNewCode);
+        Assert.Contains("Código novo", report.Resumo);
+        Assert.Contains("BLOCKER 4", report.Resumo);
+        Assert.Contains("inNewCodePeriod=true", handler.Requests[0].Uri);
+        Assert.Contains("pullRequest=12", handler.Requests[0].Uri);
+        var impact = Assert.Single(Assert.Single(report.Issues).Impacts!);
+        Assert.Equal("RELIABILITY", impact.SoftwareQuality);
+        Assert.Equal("HIGH", impact.Severity);
+        var rules = Assert.Single(report.Facets!, item => item.Property == "rules");
+        Assert.Equal("csharpsquid:S2259", rules.Values[0].Value);
+    }
+
+    [Fact]
+    public async Task HotspotsTrazemProbabilidadeCategoriaEArquivo()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""
+            {
+              "paging": { "pageIndex": 1, "pageSize": 25, "total": 2 },
+              "hotspots": [
+                {
+                  "key": "HS2",
+                  "component": "app:src/Log.cs",
+                  "securityCategory": "log-injection",
+                  "vulnerabilityProbability": "LOW",
+                  "status": "TO_REVIEW",
+                  "message": "Log",
+                  "line": 3,
+                  "ruleKey": "csharpsquid:S5145"
+                },
+                {
+                  "key": "HS1",
+                  "component": "app:src/Sql.cs",
+                  "securityCategory": "sql-injection",
+                  "vulnerabilityProbability": "HIGH",
+                  "status": "TO_REVIEW",
+                  "message": "SQL",
+                  "line": 9,
+                  "ruleKey": "csharpsquid:S2077"
+                }
+              ]
+            }
+            """);
+
+        var report = await Client(handler).SearchHotspotsAsync(
+            "app", null, null, null, null, null, false, null, ["HIGH"], 1, 25, CancellationToken.None);
+
+        var hotspot = Assert.Single(report.Hotspots);
+        Assert.Equal("HS1", hotspot.Key);
+        Assert.Equal("HIGH", hotspot.Probability);
+        Assert.Equal("sql-injection", hotspot.SecurityCategory);
+        Assert.Equal("src/Sql.cs", hotspot.File);
+        Assert.Equal(2, report.Total);
+        Assert.Equal(1, report.High);
+        Assert.Contains("injeção de SQL", report.Resumo);
+        Assert.Contains("sonar_show_hotspot", report.ProximaAcao);
+        Assert.Contains("/api/hotspots/search", handler.Requests[0].Uri);
+        Assert.Contains("status=TO_REVIEW", handler.Requests[0].Uri);
+        Assert.DoesNotContain("issues/search", handler.Requests[0].Uri);
+    }
+
+    [Fact]
+    public async Task HotspotsFiltramCategoriaArquivoECodigoNovo()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""{"paging":{"total":0},"hotspots":[]}""");
+
+        await Client(handler).SearchHotspotsAsync(
+            "app", null, null, "ALL", null, "xss", true, "src/View.cs", null, 2, 10, CancellationToken.None);
+
+        var uri = Uri.UnescapeDataString(handler.Requests[0].Uri);
+        Assert.Contains("sonarsourceSecurity=xss", uri);
+        Assert.Contains("files=src/View.cs", uri);
+        Assert.Contains("inNewCodePeriod=true", uri);
+        Assert.Contains("p=2", uri);
+        Assert.Contains("ps=10", uri);
+        Assert.DoesNotContain("status=", uri);
+    }
+
+    [Fact]
+    public async Task ResolucaoDeHotspotSemRevisaoNaoChamaARede()
+    {
+        var handler = new QueueHandler();
+        var error = await Assert.ThrowsAsync<SonarException>(() =>
+            Client(handler).SearchHotspotsAsync(
+                "app", null, null, "TO_REVIEW", "SAFE", null, false, null, null, 1, 25, CancellationToken.None));
+
+        Assert.Contains("REVIEWED", error.Message);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task HotspotAbertoExplicaRiscoCorrecaoETrecho()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""
+            {
+              "key": "HS1",
+              "component": { "key": "app:src/Sql.cs", "path": "src/Sql.cs" },
+              "project": { "key": "app" },
+              "rule": {
+                "key": "csharpsquid:S2077",
+                "name": "SQL formatado",
+                "securityCategory": "sql-injection",
+                "vulnerabilityProbability": "HIGH",
+                "riskDescription": "<p>SQL concatenado.</p>",
+                "vulnerabilityDescription": "<p>Entrada do usuário.</p>",
+                "fixRecommendations": "<p>Texto antigo.</p>"
+              },
+              "status": "TO_REVIEW",
+              "line": 9,
+              "message": "Confira o SQL dinâmico.",
+              "flows": [ { "locations": [] } ]
+            }
+            """);
+        handler.Enqueue("""
+            {
+              "rule": {
+                "key": "csharpsquid:S2077",
+                "name": "SQL formatado",
+                "langName": "C#",
+                "descriptionSections": [
+                  { "key": "root_cause", "content": "<p>Concatenar SQL <b>mistura</b> dado e comando.</p>" },
+                  { "key": "assess_the_problem", "content": "<p>Veja se a entrada vem de fora.</p>" },
+                  { "key": "how_to_fix", "content": "<p>Prefira parâmetros.</p>", "context": { "displayName": ".NET" } }
+                ]
+              }
+            }
+            """);
+        handler.Enqueue("""
+            {
+              "sources": [
+                { "line": 8, "code": "var id = input;" },
+                { "line": 9, "code": "var sql = &quot;select * from t where id = &quot; + id;" }
+              ]
+            }
+            """);
+
+        var detail = await Client(handler).GetHotspotAsync("HS1", CancellationToken.None);
+
+        Assert.Equal("src/Sql.cs", detail.File);
+        Assert.Equal("HIGH", detail.Probability);
+        Assert.Contains("mistura", detail.Risk);
+        Assert.DoesNotContain("<p>", detail.Risk);
+        Assert.Contains("Prefira parâmetros", detail.HowToFix);
+        Assert.Contains(".NET", detail.HowToFix);
+        Assert.DoesNotContain("Texto antigo", detail.HowToFix);
+        Assert.Contains(">    9 |", detail.Snippet);
+        Assert.Contains("select * from t", detail.Snippet);
+        Assert.Contains("fluxo de dados", detail.Orientacao);
+        Assert.Null(detail.Aviso);
+        Assert.Contains("/api/hotspots/show", handler.Requests[0].Uri);
+        Assert.Contains("csharpsquid", Uri.UnescapeDataString(handler.Requests[1].Uri));
+        Assert.Contains("/api/sources/lines", handler.Requests[2].Uri);
+    }
+
+    [Fact]
+    public async Task HotspotSemFonteUsaResumoDaRegra()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""
+            {
+              "key": "HS9",
+              "component": { "key": "app:src/Sql.cs", "path": "src/Sql.cs" },
+              "project": { "key": "app" },
+              "rule": {
+                "key": "csharpsquid:S2077",
+                "name": "SQL formatado",
+                "securityCategory": "sql-injection",
+                "vulnerabilityProbability": "MEDIUM",
+                "riskDescription": "<p>SQL concatenado permite injeção.</p>",
+                "fixRecommendations": "<p>Use comando parametrizado.</p>"
+              },
+              "status": "TO_REVIEW",
+              "line": 4,
+              "message": "Confira."
+            }
+            """);
+        handler.Enqueue("""{"errors":[{"msg":"regra indisponível"}]}""", HttpStatusCode.NotFound);
+        handler.Enqueue("""{"errors":[{"msg":"fonte indisponível"}]}""", HttpStatusCode.NotFound);
+
+        var detail = await Client(handler).GetHotspotAsync("HS9", CancellationToken.None);
+
+        Assert.Contains("SQL concatenado permite injeção", detail.Risk);
+        Assert.Contains("comando parametrizado", detail.HowToFix);
+        Assert.Null(detail.Snippet);
+        Assert.Contains("trecho de código", detail.Aviso);
+        Assert.Contains("descrição atual da regra", detail.Aviso);
+    }
+
+    [Fact]
+    public async Task RegraExplicaComoCorrigir()
+    {
+        var handler = new QueueHandler();
+        handler.Enqueue("""
+            {
+              "rule": {
+                "key": "csharpsquid:S2259",
+                "name": "Referência nula",
+                "langName": "C#",
+                "type": "BUG",
+                "severity": "MAJOR",
+                "impacts": [ { "softwareQuality": "RELIABILITY", "severity": "HIGH" } ],
+                "descriptionSections": [
+                  { "key": "root_cause", "content": "<p>O valor pode ser nulo.</p>" },
+                  { "key": "how_to_fix", "content": "<p>Teste o nulo antes de usar.</p>" }
+                ]
+              }
+            }
+            """);
+
+        var rule = await Client(handler).GetRuleAsync("csharpsquid:S2259", CancellationToken.None);
+
+        Assert.Equal("C#", rule.Language);
+        Assert.Contains("pode ser nulo", rule.Risk);
+        Assert.Contains("Teste o nulo", rule.HowToFix);
+        Assert.DoesNotContain("<p>", rule.HowToFix);
+        Assert.Equal("HIGH", Assert.Single(rule.Impacts).Severity);
+        Assert.Contains("arquivo e na linha", rule.Orientacao);
+    }
+
+    [Fact]
+    public async Task RevisaoBloqueiaQuandoGateEHotspotFalham()
+    {
+        var handler = new QueueHandler();
+        EnqueueReview(
+            handler,
+            """
+            {
+              "projectStatus": {
+                "status": "ERROR",
+                "conditions": [
+                  {
+                    "status": "ERROR",
+                    "metricKey": "new_security_hotspots_reviewed",
+                    "comparator": "LT",
+                    "errorThreshold": "100",
+                    "actualValue": "0.0"
+                  }
+                ]
+              }
+            }
+            """,
+            """
+            {
+              "paging": { "total": 1 },
+              "hotspots": [
+                {
+                  "key": "HS1",
+                  "component": "app:src/Sql.cs",
+                  "securityCategory": "sql-injection",
+                  "vulnerabilityProbability": "HIGH",
+                  "status": "TO_REVIEW",
+                  "message": "SQL",
+                  "line": 9,
+                  "ruleKey": "csharpsquid:S2077"
+                }
+              ]
+            }
+            """,
+            """
+            {
+              "total": 1,
+              "issues": [
+                {
+                  "key": "AX1",
+                  "type": "VULNERABILITY",
+                  "severity": "CRITICAL",
+                  "message": "XSS",
+                  "component": "app:src/View.cs",
+                  "line": 4,
+                  "rule": "csharpsquid:S5131",
+                  "status": "OPEN"
+                }
+              ]
+            }
+            """,
+            """{"settings":[{"key":"sonar.coverage.exclusions","values":["**/*.cs"]}]}""");
+
+        var report = await Client(handler).ReviewAsync("app", null, null, CancellationToken.None);
+
+        Assert.Equal("Bloqueia o merge", report.Veredito);
+        Assert.Contains("2026-11-20", report.Resumo);
+        Assert.Contains(report.Bloqueios, item => item.Contains("new_security_hotspots_reviewed") && item.Contains("sonar_search_hotspots"));
+        Assert.Contains(report.ProximosPassos, item => item.Contains("sonar_show_hotspot") && item.Contains("HS1"));
+        Assert.Contains(report.ProximosPassos, item => item.Contains("sonar_show_rule") && item.Contains("csharpsquid:S5131"));
+        Assert.Contains(report.Atencoes, item => item.Contains("**/*.cs"));
+        Assert.True(report.HotspotsOnNewCode);
+        Assert.True(report.IssuesOnNewCode);
+        Assert.Contains("/api/hotspots/search", handler.Requests[3].Uri);
+        Assert.Contains("inNewCodePeriod=true", handler.Requests[3].Uri);
+        Assert.Contains("inNewCodePeriod=true", handler.Requests[4].Uri);
+        Assert.Contains("types=BUG%2CVULNERABILITY", handler.Requests[4].Uri);
+        Assert.DoesNotContain("hotspots", handler.Requests[4].Uri);
+    }
+
+    [Fact]
+    public async Task RevisaoIncompletaQuandoHotspotsFalham()
+    {
+        var handler = new QueueHandler();
+        EnqueueReview(
+            handler,
+            """{"projectStatus":{"status":"OK","conditions":[]}}""",
+            """{"errors":[{"msg":"hotspots indisponíveis"}]}""",
+            """{"total":0,"issues":[]}""",
+            """{"settings":[]}""",
+            HttpStatusCode.BadRequest);
+
+        var report = await Client(handler).ReviewAsync("app", null, null, CancellationToken.None);
+
+        Assert.Equal("Diagnóstico incompleto", report.Veredito);
+        Assert.Contains(report.Avisos, item => item.Contains("Security hotspots"));
+        Assert.Contains(report.ProximosPassos, item => item.Contains("sonar_search_hotspots"));
+    }
+
+    [Fact]
+    public async Task RevisaoPodeSeguirQuandoNaoHaPendencia()
+    {
+        var handler = new QueueHandler();
+        EnqueueReview(
+            handler,
+            """{"projectStatus":{"status":"OK","conditions":[]}}""",
+            """{"paging":{"total":0},"hotspots":[]}""",
+            """{"total":0,"issues":[]}""",
+            """{"settings":[]}""");
+
+        var report = await Client(handler).ReviewAsync("app", null, null, CancellationToken.None);
+
+        Assert.Equal("Pode seguir", report.Veredito);
+        Assert.False(report.HotspotsOnNewCode);
+        Assert.DoesNotContain("inNewCodePeriod", handler.Requests[3].Uri);
+        Assert.Contains(report.ProximosPassos, item => item.Contains("Nada prioritário"));
+    }
+
+    [Fact]
+    public async Task HotspotPendenteImpedeLiberarOMerge()
+    {
+        var handler = new QueueHandler();
+        EnqueueReview(
+            handler,
+            """{"projectStatus":{"status":"OK","conditions":[]}}""",
+            """
+            {
+              "paging": { "total": 1 },
+              "hotspots": [
+                {
+                  "key": "HS3",
+                  "component": "app:src/Log.cs",
+                  "securityCategory": "log-injection",
+                  "vulnerabilityProbability": "LOW",
+                  "status": "TO_REVIEW",
+                  "message": "Log",
+                  "line": 2,
+                  "ruleKey": "csharpsquid:S5145"
+                }
+              ]
+            }
+            """,
+            """{"total":0,"issues":[]}""",
+            """{"settings":[]}""");
+
+        var report = await Client(handler).ReviewAsync("app", null, null, CancellationToken.None);
+
+        Assert.Equal("Revise antes de seguir", report.Veredito);
+        Assert.Contains(report.ProximosPassos, item => item.Contains("HS3") && item.Contains("sonar_show_hotspot"));
+    }
+
+    private static void EnqueueReview(
+        QueueHandler handler,
+        string gate,
+        string hotspots,
+        string issues,
+        string exclusions,
+        HttpStatusCode hotspotStatus = HttpStatusCode.OK)
+    {
+        handler.Enqueue("""{"component":{"key":"app","name":"App","analysisDate":"2026-11-20T10:00:00+0000","version":"1.2.0"}}""");
+        handler.Enqueue(gate);
+        handler.Enqueue("""{"component":{"key":"app","measures":[{"metric":"coverage","value":"81.2"}]}}""");
+        handler.Enqueue(hotspots, hotspotStatus);
+        handler.Enqueue(issues);
+        handler.Enqueue(exclusions);
     }
 
     private static SonarClient Client(QueueHandler handler, SonarOptions? options = null)

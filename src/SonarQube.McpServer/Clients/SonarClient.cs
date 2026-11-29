@@ -7,7 +7,7 @@ using SonarQube.McpServer.Models;
 
 namespace SonarQube.McpServer.Clients;
 
-public sealed class SonarClient : ISonarClient
+public sealed partial class SonarClient : ISonarClient
 {
     private static readonly string[] IssueSeverities = ["BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO"];
     private static readonly string[] IssueTypes = ["BUG", "VULNERABILITY", "CODE_SMELL", "SECURITY_HOTSPOT"];
@@ -234,6 +234,7 @@ public sealed class SonarClient : ISonarClient
         IReadOnlyList<string>? severities,
         IReadOnlyList<string>? types,
         int pageSize,
+        bool onNewCode,
         CancellationToken cancellationToken)
     {
         var key = RequireProject(projectKey);
@@ -249,6 +250,7 @@ public sealed class SonarClient : ISonarClient
         var total = 0;
         var truncated = false;
         var hotspotIndisponivel = false;
+        IReadOnlyList<IssueFacet>? facets = null;
 
         if (wantIssues)
         {
@@ -259,8 +261,10 @@ public sealed class SonarClient : ISonarClient
                     ("branch", branchName),
                     ("pullRequest", pull),
                     ("resolved", "false"),
+                    ("inNewCodePeriod", onNewCode ? "true" : null),
                     ("severities", severity.Count == 0 ? null : string.Join(',', severity)),
                     ("types", issueTypes.Length == 0 ? null : string.Join(',', issueTypes)),
+                    ("facets", "severities,types,rules"),
                     ("ps", size.ToString()),
                     ("organization", CloudOrganization())),
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -275,6 +279,7 @@ public sealed class SonarClient : ISonarClient
                 }
             }
 
+            facets = ReadFacets(document.RootElement);
             truncated |= pageTotal > issues.Count;
         }
 
@@ -289,6 +294,7 @@ public sealed class SonarClient : ISonarClient
                         ("branch", branchName),
                         ("pullRequest", pull),
                         ("status", "TO_REVIEW"),
+                        ("inNewCodePeriod", onNewCode ? "true" : null),
                         ("ps", size.ToString())),
                     cancellationToken: cancellationToken).ConfigureAwait(false);
 
@@ -323,17 +329,38 @@ public sealed class SonarClient : ISonarClient
         var resumo = blockers == 0
             ? $"{issues.Count} issue(s) nesta página. Total {total}."
             : $"{issues.Count} issue(s) nesta página, {blockers} Blocker/Critical. Total {total}.";
+        if (onNewCode)
+        {
+            resumo = "Código novo. " + resumo;
+        }
+
+        var severityFacet = facets?.FirstOrDefault(item => item.Property == "severities");
+        if (severityFacet is not null)
+        {
+            resumo += " No projeto: " + string.Join(", ", severityFacet.Values.Select(item => item.Value + " " + item.Count)) + ".";
+        }
+
         if (truncated)
         {
             resumo += " Há mais resultados. Aumente pageSize ou refine severidade e tipo.";
         }
 
+        string? aviso;
         if (hotspotIndisponivel)
         {
-            resumo += " Hotspots não puderam ser consultados nesta instância.";
+            aviso = "Security hotspots não puderam ser consultados nesta instância. Repita em sonar_search_hotspots.";
+            resumo += " " + aviso;
+        }
+        else if (!wantHotspots)
+        {
+            aviso = "Para security hotspots, chame sonar_search_hotspots. Esta resposta lista só issues abertas.";
+        }
+        else
+        {
+            aviso = "Estes hotspots vieram no formato de issue. sonar_search_hotspots e sonar_show_hotspot trazem probabilidade, categoria, risco e correção.";
         }
 
-        return new IssueSearchReport(key, branchName, pull, resumo, total, truncated, issues);
+        return new IssueSearchReport(key, branchName, pull, resumo, total, truncated, issues, onNewCode, aviso, facets);
     }
 
     public async Task<ExclusionsReport> CheckExclusionsAsync(string projectKey, CancellationToken cancellationToken)
@@ -659,6 +686,7 @@ public sealed class SonarClient : ISonarClient
     private static IssueItem ReadIssue(string projectKey, JsonElement issue)
     {
         var component = ReadString(issue, "component");
+        var impacts = ReadImpacts(issue);
         return new IssueItem(
             ReadString(issue, "key") ?? "",
             ReadString(issue, "type") ?? "",
@@ -668,7 +696,78 @@ public sealed class SonarClient : ISonarClient
             ReadLine(issue),
             ReadString(issue, "rule"),
             ReadString(issue, "debt") ?? ReadString(issue, "effort"),
-            ReadString(issue, "status"));
+            ReadString(issue, "status"),
+            impacts.Count == 0 ? null : impacts);
+    }
+
+    private static List<IssueImpact> ReadImpacts(JsonElement element)
+    {
+        var impacts = new List<IssueImpact>();
+        if (!element.TryGetProperty("impacts", out var raw) || raw.ValueKind != JsonValueKind.Array)
+        {
+            return impacts;
+        }
+
+        foreach (var impact in raw.EnumerateArray())
+        {
+            var quality = ReadString(impact, "softwareQuality");
+            var severity = ReadString(impact, "severity");
+            if (quality is null || severity is null)
+            {
+                continue;
+            }
+
+            impacts.Add(new IssueImpact(quality, severity));
+        }
+
+        return impacts;
+    }
+
+    private static IReadOnlyList<IssueFacet>? ReadFacets(JsonElement root)
+    {
+        if (!root.TryGetProperty("facets", out var facets) || facets.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var parsed = new List<IssueFacet>();
+        foreach (var facet in facets.EnumerateArray())
+        {
+            var name = ReadString(facet, "property");
+            if (string.IsNullOrWhiteSpace(name)
+                || !facet.TryGetProperty("values", out var values)
+                || values.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            var items = new List<IssueFacetValue>();
+            foreach (var value in values.EnumerateArray())
+            {
+                var label = ReadString(value, "val");
+                var count = value.TryGetProperty("count", out var countElement) && countElement.TryGetInt32(out var number)
+                    ? number
+                    : 0;
+                if (string.IsNullOrWhiteSpace(label) || count <= 0)
+                {
+                    continue;
+                }
+
+                items.Add(new IssueFacetValue(label, count));
+            }
+
+            if (name == "rules")
+            {
+                items = items.OrderByDescending(item => item.Count).Take(5).ToList();
+            }
+
+            if (items.Count > 0)
+            {
+                parsed.Add(new IssueFacet(name, items));
+            }
+        }
+
+        return parsed.Count == 0 ? null : parsed;
     }
 
     private static IssueItem ReadHotspot(string projectKey, JsonElement hotspot)
@@ -786,6 +885,10 @@ public sealed class SonarClient : ISonarClient
         Add("cobertura nova", "new_coverage");
         Add("confiabilidade", "reliability_rating");
         Add("segurança", "security_rating");
+        Add("revisão de segurança", "security_review_rating");
+        Add("hotspots revisados", "security_hotspots_reviewed");
+        Add("hotspots", "security_hotspots");
+        Add("hotspots novos", "new_security_hotspots");
         Add("duplicação", "duplicated_lines_density");
         Add("bugs", "bugs");
         Add("vulnerabilidades", "vulnerabilities");

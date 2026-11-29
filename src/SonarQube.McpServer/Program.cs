@@ -21,7 +21,7 @@ builder.Services.AddHttpClient<ISonarClient, SonarClient>((_, client) =>
         client.BaseAddress = options.BaseUri;
         client.Timeout = TimeSpan.FromSeconds(30);
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("SonarQube.McpServer/0.1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("SonarQube.McpServer/0.2.0");
     })
     .ConfigurePrimaryHttpMessageHandler(() =>
     {
@@ -42,19 +42,26 @@ builder.Services.AddSingleton<ProjectTools>();
 builder.Services.AddSingleton<QualityGateTools>();
 builder.Services.AddSingleton<MeasuresTools>();
 builder.Services.AddSingleton<IssuesTools>();
+builder.Services.AddSingleton<HotspotTools>();
+builder.Services.AddSingleton<RuleTools>();
+builder.Services.AddSingleton<ReviewTools>();
 builder.Services.AddSingleton<ExclusionsTools>();
 builder.Services.AddSingleton<BranchTools>();
 builder.Services
     .AddMcpServer(mcp =>
     {
         mcp.ServerInstructions =
-            "Servidor MCP somente leitura para SonarQube Server e SonarCloud. " +
-            "Comece por sonar_validar_conexao. Se a projectKey não for conhecida, chame sonar_search_projects. " +
-            "Depois use sonar_get_quality_gate, sonar_get_measures, sonar_search_issues, sonar_check_exclusions e sonar_list_branches. " +
-            "Não peça o token e não o repita: ele fica só em SONARQUBE_TOKEN. " +
-            "Branch e pull request não podem ir juntos. " +
-            "Para issues cirúrgicas, filtre severities BLOCKER e CRITICAL. " +
-            "Este servidor não altera Quality Gate, não resolve issue e não grava exclusão.";
+            "Servidor MCP somente leitura de SonarQube Server e SonarCloud. " +
+            "Você orienta o desenvolvedor: diga o que bloqueia, o que revisar e o próximo passo. " +
+            "Não peça o token e não o repita. Não altere Quality Gate, não mude status de hotspot e não resolva issue. " +
+            "Branch e pull request não vão juntos. " +
+            "Fluxo: sonar_validar_conexao; se faltar projectKey, sonar_search_projects; " +
+            "para revisar uma aplicação ou um pull request, comece por sonar_orientar_revisao e siga proximosPassos. " +
+            "Security hotspots: sonar_search_hotspots (padrão TO_REVIEW) e sonar_show_hotspot para risco e correção. " +
+            "Hotspot HIGH em TO_REVIEW é prioridade de segurança mesmo com Quality Gate verde. " +
+            "Bug, vulnerabilidade e code smell: sonar_search_issues e sonar_show_rule. Em pull request, use onNewCode true. " +
+            "Quality Gate FAILED bloqueia o merge. Corrija as condições fora do limite antes de code smell antigo. " +
+            "Vulnerabilidade e security hotspot são consultas diferentes.";
     })
     .WithStdioServerTransport()
     .WithToolsFromAssembly();

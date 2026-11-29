@@ -1,5 +1,7 @@
 namespace SonarQube.McpServer.Models;
 
+public sealed record IssueImpact(string SoftwareQuality, string Severity);
+
 public sealed record IssueItem(
     string Key,
     string Type,
@@ -9,7 +11,12 @@ public sealed record IssueItem(
     int? Line,
     string? Rule,
     string? Debt,
-    string? Status);
+    string? Status,
+    IReadOnlyList<IssueImpact>? Impacts = null);
+
+public sealed record IssueFacetValue(string Value, int Count);
+
+public sealed record IssueFacet(string Property, IReadOnlyList<IssueFacetValue> Values);
 
 public sealed record IssueSearchReport(
     string ProjectKey,
@@ -18,4 +25,7 @@ public sealed record IssueSearchReport(
     string Resumo,
     int Total,
     bool HasMore,
-    IReadOnlyList<IssueItem> Issues);
+    IReadOnlyList<IssueItem> Issues,
+    bool OnNewCode = false,
+    string? Aviso = null,
+    IReadOnlyList<IssueFacet>? Facets = null);
