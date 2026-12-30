@@ -128,7 +128,13 @@ public sealed partial class SonarClient
                 resumo += " O scanner registrou aviso.";
             }
 
-            return Scanner(key, branchName, pull, "ATUAL", revision, analyzedAt ?? (currentMatches ? ReadString(current!.Value, "executedAt") : null), null, warnings, resumo);
+            var analyzed = analyzedAt ?? (currentMatches ? ReadString(current!.Value, "executedAt") : null);
+            if (IsOlderThanDays(analyzed, 14))
+            {
+                resumo += " A análise está ATUAL em relação à ponta pedida, mas tem mais de 14 dias.";
+            }
+
+            return Scanner(key, branchName, pull, "ATUAL", revision, analyzed, null, warnings, resumo);
         }
 
         var motivo = taskError ?? analysisError ?? "Não há análise deste recorte.";
@@ -329,13 +335,21 @@ public sealed partial class SonarClient
             }
         }
 
-        var ordered = ascending
+        var ranked = ascending
             ? files.OrderBy(item => MeasureRank(item.Value, true)).ToArray()
             : files.OrderByDescending(item => MeasureRank(item.Value, false)).ToArray();
+        var incomplete = IsCoverageMetric(metricKey)
+            ? ranked.Where(item => MeasureRank(item.Value, true) < 100).ToArray()
+            : ranked;
+        var ordered = incomplete.Length == 0 ? ranked : incomplete;
+
+        var criterio = IsCoverageMetric(metricKey)
+            ? "cobertura mais baixa primeiro; arquivos com 100% só entram se não houver pior"
+            : "métrica mais alta primeiro";
         var nomes = string.Join(", ", ordered.Take(5).Select(item => item.File + " (" + (item.Display ?? item.Value) + ")"));
         var resumo = ordered.Length == 0
             ? "Nenhum arquivo devolveu " + metricKey + " neste recorte."
-            : "Piores arquivos em " + metricKey + ": " + nomes + ".";
+            : "Piores arquivos em " + metricKey + " (" + criterio + "): " + nomes + ".";
         return new GateFilesReport(key, branchName, pull, metricKey, resumo, ordered);
     }
 
@@ -535,6 +549,15 @@ public sealed partial class SonarClient
         return metric is "uncovered_lines" or "new_uncovered_lines"
             ? display + " linhas descobertas"
             : display + " linhas duplicadas";
+    }
+
+    private static bool IsCoverageMetric(string metricKey) =>
+        metricKey.Contains("coverage", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsOlderThanDays(string? analyzedAt, int days)
+    {
+        return DateTimeOffset.TryParse(analyzedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed)
+            && parsed < DateTimeOffset.UtcNow.AddDays(-days);
     }
 
     private static double MeasureRank(string? value, bool missingLast)

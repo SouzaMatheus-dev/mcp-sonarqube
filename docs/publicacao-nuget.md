@@ -26,6 +26,8 @@ O pacote ainda não existe. Antes da tag `v0.1.0`, cadastre o Trusted Publishing
 | Arquivo do workflow | `.github/workflows/publish.yml` |
 | Usuário NuGet | `matneves` |
 
+O `README.md` da raiz é a página que a comunidade lê no NuGet. No mesmo commit da versão, atualize o catálogo, o uso e a solução de problemas. O teste `ReadmeDoPacoteCitaCadaFerramenta` falha se uma ferramenta nova não estiver nesse arquivo. Atualize também `<Description>` quando o propósito visível do pacote mudar.
+
 Depois atualize `<Version>` em `src/SonarQube.McpServer/SonarQube.McpServer.csproj` e envie a tag:
 
 ```powershell
