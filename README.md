@@ -185,9 +185,9 @@ Passe `branch` ou `pullRequest`, nunca os dois. Em pull request, use `onNewCode`
 | `sonar_get_quality_gate` | `PASSED`, `FAILED` ou `WARN`, com condições fora do limite |
 | `sonar_get_measures` | Cobertura, ratings, hotspots, dívida, duplicação, bugs, vulnerabilidades e code smells |
 | `sonar_orientar_revisao` | Veredito e próximos passos. Confere análise, código novo, Quality Gate, arquivos, hotspots, issues e regras silenciadas |
-| `sonar_status_analise` | Se o scanner desta ponta terminou, falhou ou ainda está rodando |
+| `sonar_status_analise` | Se o scanner desta ponta terminou, falhou ou ainda está rodando. `ATUAL` significa revisão desta ponta; análise com mais de 14 dias ganha aviso |
 | `sonar_periodo_codigo_novo` | O que conta como código novo: diff do pull request, versão anterior, dias ou branch de referência |
-| `sonar_arquivos_do_gate` | Arquivos que puxam cobertura para baixo ou duplicação para cima |
+| `sonar_arquivos_do_gate` | Arquivos que puxam cobertura para baixo ou duplicação para cima. Em cobertura, 100% só entra se não houver arquivo pior |
 | `sonar_search_hotspots` | Security hotspots com probabilidade, categoria, arquivo, linha e regra. Padrão `TO_REVIEW` |
 | `sonar_show_hotspot` | Risco, avaliação, correção e trecho de código de um hotspot |
 | `sonar_search_issues` | Bugs, vulnerabilidades e code smells abertos, com autor e último comentário |

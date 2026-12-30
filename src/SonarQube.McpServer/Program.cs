@@ -21,7 +21,7 @@ builder.Services.AddHttpClient<ISonarClient, SonarClient>((_, client) =>
         client.BaseAddress = options.BaseUri;
         client.Timeout = TimeSpan.FromSeconds(30);
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("SonarQube.McpServer/0.3.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("SonarQube.McpServer/0.3.1");
     })
     .ConfigurePrimaryHttpMessageHandler(() =>
     {
