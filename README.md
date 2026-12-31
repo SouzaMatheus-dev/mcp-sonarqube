@@ -10,7 +10,7 @@ Servidor [MCP](https://modelcontextprotocol.io) somente leitura para [SonarQube 
 
 Funciona no Gemini CLI, Claude Desktop, Cursor, Copilot e Windsurf. O foco da documentação é o Gemini CLI.
 
-O token fica na máquina de quem usa. O pacote não guarda segredo, URL nem organização.
+O token fica na máquina de quem usa. O pacote não guarda segredo, URL nem organização. As respostas saem em JSON compacto, sem indentação, para gastar menos tokens no histórico do agente.
 
 Repositório: https://github.com/SouzaMatheus-dev/mcp-sonarqube
 

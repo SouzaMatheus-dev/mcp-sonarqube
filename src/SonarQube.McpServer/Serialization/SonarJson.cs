@@ -9,7 +9,7 @@ public static class SonarJson
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = true,
+        WriteIndented = false,
     };
 
     public static string Of(object value) => JsonSerializer.Serialize(value, Options);
